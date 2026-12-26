@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://ntfy.sh">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://ntfy.sh https://*.trycloudflare.com">
 <meta name="robots" content="noindex">
 <title>Xとの連携 | 澪とはるアップローダー</title>
 <style>body{font-family:sans-serif;max-width:32rem;margin:2rem auto;padding:0 1rem;line-height:1.7}</style>
@@ -21,16 +21,27 @@
   history.replaceState(null, "", location.pathname);
   var msg = document.getElementById("msg");
   if (err) { msg.textContent = "連携は取り消されました。GitHubの「Xとつなぐ」からやり直してください。"; return; }
-  if (!code || !state || !/^mioharu-[A-Za-z0-9_-]{20,64}$/.test(state) || !/^[A-Za-z0-9_\-.~]{10,512}$/.test(code)) {
+  var m = state && state.match(/^(mioharu-[A-Za-z0-9_-]{20,64})(?:~([a-z0-9-]{3,63}))?$/);
+  if (!code || !m || !/^[A-Za-z0-9_\-.~]{10,512}$/.test(code)) {
     msg.textContent = "連携の情報を読み取れませんでした。GitHubの「Xとつなぐ」からやり直してください。"; return;
   }
-  fetch("https://ntfy.sh/" + state, { method: "POST", body: code })
-    .then(function (r) {
-      msg.textContent = r.ok
-        ? "連携の情報を送りました。GitHubの画面に戻って、「つながりました」と出ているか確かめてください。このページは閉じて大丈夫です。"
-        : "送れませんでした（" + r.status + "）。30秒以内にやり直す必要があるので、GitHubの「Xとつなぐ」からもう一度実行してください。";
-    })
-    .catch(function () { msg.textContent = "送れませんでした。電波のよい所で、GitHubの「Xとつなぐ」からもう一度実行してください。"; });
+  var topic = m[1], sub = m[2];
+  var done = function () {
+    msg.textContent = "連携の情報を送りました。GitHubの画面に戻って、「つながりました」と出ているか確かめてください。このページは閉じて大丈夫です。";
+  };
+  var fail = function () {
+    msg.textContent = "送れませんでした。30秒以内に送る必要があるので、GitHubの「Xとつなぐ」からもう一度実行してください。";
+  };
+  // 1. 連携を始めた実行の一時的な受け口へ  2. だめなら予備の ntfy.sh へ
+  var viaNtfy = function () {
+    return fetch("https://ntfy.sh/" + topic, { method: "POST", body: code })
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); });
+  };
+  var first = sub
+    ? fetch("https://" + sub + ".trycloudflare.com/x-code", { method: "POST", body: code })
+        .then(function (r) { if (!r.ok) throw new Error(String(r.status)); })
+    : Promise.reject(new Error("no tunnel"));
+  first.then(done, function () { return viaNtfy().then(done); }).catch(fail);
 })();
 </script>
 </body>
